@@ -1,0 +1,10 @@
+.venv/
+data/
+__pycache__/
+*.joblib
+
+/data/
+.venv/
+__pycache__/
+.DS_Store
+.env
