@@ -53,6 +53,16 @@ python src/app.py "path/to/image.jpg"    # tek görüntüyü terminalde sınıfl
 
 Arayüz üç modelin tahminini yan yana gösterir; JPEG ve blur koşulları da seçilebilir. JPG, PNG ve WebP kabul eder (en fazla 12 MB). Yüklenen görüntüler 32×32 piksele küçültülür. Hazır test örneklerinin görünmesi için önce `prepare_data.py` çalıştırılmalıdır; kendi görselini yüklemek için veri seti gerekmez.
 
+### Örnek girdi ve çıktılar
+
+```bash
+python src/classify_samples.py     # samples/inputs -> samples/outputs (veri seti gerekmez)
+```
+
+`samples/inputs/` içinde test setinden 8 görüntü var; gerçek etiket dosya adında yazar. Her sınıftan, test sırasına göre CNN-RGB'nin doğru bildiği ilk 3 ve yanlış bildiği ilk 1 görüntü seçildi. Bu yüzden bu 8 görüntüdeki başarı oranı test accuracy'sini temsil etmez. Üç modelin tahminleri `samples/outputs/predictions.csv` ve `predictions.png` dosyalarındadır.
+
+Aynı örnekleri ve kayıtlı test sonuçlarını gösteren notebook: `notebooks/demo.ipynb`. Çıktıları içinde kayıtlıdır. Yeniden çalıştırmak için `pip install notebook` ve ardından `jupyter notebook notebooks/demo.ipynb`.
+
 ### Deneyleri baştan üretme
 
 ```bash
@@ -96,6 +106,9 @@ src/
   make_figures.py    örnek, spektrum, confusion matrix ve dayanıklılık görselleri
   report_figures.py  eğitim eğrileri ve sonuç tablosu görselleri
   app.py             web arayüzü ve komut satırı sınıflandırıcısı
+  classify_samples.py  samples/inputs görüntülerini üç modelle sınıflandırır
+notebooks/           demo.ipynb
+samples/             inputs/ (örnek görüntüler), outputs/ (tahminler)
 data/processed/      *.npz (X: uint8 N×32×32×3 RGB, y: int64, names: dosya adı)
 models/              fft_svm.joblib, cnn_rgb.pt, cnn_laplacian.pt
 results/             metrics.csv, history_*.csv, cnn_predictions.csv, figures/
