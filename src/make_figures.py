@@ -17,7 +17,8 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evaluate import RESULTS_CSV  # noqa: E402
 from fft_features import extract_fft_features, log_magnitude_spectrum  # noqa: E402
-from preprocessing import PROJECT_ROOT, TEST_CONDITIONS, laplacian, load_split  # noqa: E402
+from preprocessing import (PROCESSED_DIR, PROJECT_ROOT, TEST_CONDITIONS,  # noqa: E402
+                           laplacian, load_split)
 
 FIG_DIR = PROJECT_ROOT / "results" / "figures"
 REAL_C, FAKE_C = "#257de0", "#f47230"              # sınıf renkleri (sabit)
@@ -58,7 +59,7 @@ def fig_samples(X, y):
         a.axis("off")
     axes[0, 0].text(-6, 16, "RGB", rotation=90, va="center", ha="right")
     axes[1, 0].text(-6, 16, "Laplacian", rotation=90, va="center", ha="right")
-    fig.suptitle("Örnek görüntüler ve 3×3 Laplacian filtresi (|çıktı|)", color=TEXT)
+    fig.suptitle("Sample images and 3×3 Laplacian filter (|output|)", color=TEXT)
     save(fig, "samples_laplacian.png")
 
 
@@ -69,16 +70,16 @@ def fig_spectra(X, y):
     vmin, vmax = min(mr.min(), mf.min()), max(mr.max(), mf.max())
     lim = np.abs(diff).max()
     fig, axes = plt.subplots(1, 3, figsize=(11, 3.6))
-    for a, img, t in [(axes[0], mr, "REAL ortalama"), (axes[1], mf, "FAKE ortalama")]:
+    for a, img, t in [(axes[0], mr, "REAL average"), (axes[1], mf, "FAKE average")]:
         im = a.imshow(img, cmap="Blues", vmin=vmin, vmax=vmax)
         a.set_title(t, color=TEXT)
     fig.colorbar(im, ax=axes[:2], shrink=0.8, label="log(1+|F|)")
     im = axes[2].imshow(diff, cmap="RdBu_r", vmin=-lim, vmax=lim)
-    axes[2].set_title("Fark (FAKE − REAL)", color=TEXT)
+    axes[2].set_title("Difference (FAKE − REAL)", color=TEXT)
     fig.colorbar(im, ax=axes[2], shrink=0.8)
     for a in axes:
         a.set_xticks([]); a.set_yticks([])
-    fig.suptitle("Ortalama FFT genlik spektrumu (train, merkezlenmiş)", color=TEXT)
+    fig.suptitle("Mean FFT magnitude spectrum (training set, centered)", color=TEXT)
     save(fig, "fft_mean_spectra.png")
 
 
@@ -90,9 +91,9 @@ def fig_radial(X, y):
         m, s = F[y == c].mean(0), F[y == c].std(0)
         ax.fill_between(r, m - s, m + s, color=col, alpha=0.15, linewidth=0)
         ax.plot(r, m, color=col, lw=2, label=name)
-    ax.set_xlabel("Frekans yarıçapı (merkezden uzaklık)")
-    ax.set_ylabel("Ortalama log(1+|F|)")
-    ax.set_title("Radyal FFT profili (ortalama ± 1 std)", color=TEXT)
+    ax.set_xlabel("Frequency radius (distance from center)")
+    ax.set_ylabel("Mean log(1+|F|)")
+    ax.set_title("Radial FFT profile (mean ± 1 std)", color=TEXT)
     ax.grid(axis="y", color=GRID); ax.set_axisbelow(True)
     ax.legend(frameon=False)
     save(fig, "fft_radial_profile.png")
@@ -113,8 +114,8 @@ def fig_confusion(rows, model):
             ax.text(j, i, f"{cm[i, j]}", ha="center", va="center", fontsize=12,
                     color="white" if cm[i, j] > cm.max() * 0.6 else TEXT)
     ax.set_xticks([0, 1], ["REAL", "FAKE"]); ax.set_yticks([0, 1], ["REAL", "FAKE"])
-    ax.set_xlabel("Tahmin"); ax.set_ylabel("Gerçek")
-    ax.set_title(f"{model} – orijinal test\nacc={float(r['accuracy']):.3f}", color=TEXT)
+    ax.set_xlabel("Predicted"); ax.set_ylabel("True")
+    ax.set_title(f"{model} – original test\nacc={float(r['accuracy']):.3f}", color=TEXT)
     ax.spines[:].set_visible(False)
     save(fig, f"confusion_{model.replace('+', '_')}.png")
 
@@ -136,9 +137,9 @@ def fig_robustness(rows):
             ax.text(b.get_x() + b.get_width() / 2, v + 0.01, f"{v:.2f}", ha="center",
                     fontsize=8, color=TEXT)
     ax.axhline(0.5, color="#666666", lw=1, ls="--")
-    ax.set_xticks(x, ["Orijinal", "JPEG q75", "JPEG q50", "Blur σ=0.5", "Blur σ=1.5"])
+    ax.set_xticks(x, ["Original", "JPEG q75", "JPEG q50", "Blur σ=0.5", "Blur σ=1.5"])
     ax.set_ylim(0, 1.05); ax.set_ylabel("Accuracy")
-    ax.set_title("Bozulmalara dayanıklılık (yeniden eğitim yok; kesikli çizgi = şans 0.5)", color=TEXT)
+    ax.set_title("Robustness to degradation (no retraining; dashed line = chance, 0.5)", color=TEXT)
     ax.grid(axis="y", color=GRID); ax.set_axisbelow(True)
     if n >= 2:
         ax.legend(frameon=False, ncol=n, loc="upper center", bbox_to_anchor=(0.5, -0.12))
@@ -148,7 +149,7 @@ def fig_robustness(rows):
 def fig_degraded_examples():
     X0, y0 = load_split("test")
     i = int(np.where(y0 == 0)[0][0]); j = int(np.where(y0 == 1)[0][0])
-    labels = ["Orijinal", "JPEG q75", "JPEG q50", "Blur σ=0.5", "Blur σ=1.5"]
+    labels = ["Original", "JPEG q75", "JPEG q50", "Blur σ=0.5", "Blur σ=1.5"]
     fig, axes = plt.subplots(2, 5, figsize=(9, 4))
     for k, fname in enumerate(TEST_CONDITIONS.values()):
         X, _ = load_split(fname)
@@ -157,7 +158,7 @@ def fig_degraded_examples():
         axes[0, k].set_title(labels[k], fontsize=9, color=TEXT)
     axes[0, 0].text(-6, 16, "REAL", rotation=90, va="center", ha="right")
     axes[1, 0].text(-6, 16, "FAKE", rotation=90, va="center", ha="right")
-    fig.suptitle("Bozulmuş test görüntülerinden örnekler", color=TEXT)
+    fig.suptitle("Examples of degraded test images", color=TEXT)
     save(fig, "degraded_examples.png")
 
 
@@ -178,13 +179,45 @@ def fig_svm_predictions():
         for k, i in enumerate(idxs):
             a = axes[row, k]
             a.imshow(X[i]); a.axis("off")
-            a.set_title(f"gerçek {name[y[i]]}\ntahmin {name[pred[i]]} ({score[i]:+.2f})",
+            a.set_title(f"true {name[y[i]]}\npredicted {name[pred[i]]} ({score[i]:+.2f})",
                         fontsize=8, color=TEXT)
-    axes[0, 0].text(-6, 16, "Doğru", rotation=90, va="center", ha="right")
-    axes[1, 0].text(-6, 16, "Yanlış", rotation=90, va="center", ha="right")
-    fig.suptitle("FFT+SVM doğru ve yanlış tahmin örnekleri (parantez: SVM skoru, >0 → FAKE)",
+    axes[0, 0].text(-6, 16, "Correct", rotation=90, va="center", ha="right")
+    axes[1, 0].text(-6, 16, "Incorrect", rotation=90, va="center", ha="right")
+    fig.suptitle("FFT+SVM correct and incorrect predictions (parentheses: SVM margin, >0 → FAKE)",
                  color=TEXT)
     save(fig, "svm_predictions.png")
+
+
+def fig_cnn_predictions():
+    """CNN-RGB örnekleri; skorlar evaluate_cnn.py çıktısından okunur."""
+    path = RESULTS_CSV.parent / "cnn_predictions.csv"
+    if not path.exists():
+        return
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    with np.load(PROCESSED_DIR / TEST_CONDITIONS["original"]) as d:
+        X, y, names = d["X"], d["y"], d["names"]
+    if [r["filename"] for r in rows] != names.tolist():
+        raise ValueError("cnn_predictions.csv test setiyle eşleşmiyor; evaluate_cnn.py'yi çalıştırın.")
+    score = np.array([float(r["rgb_fake_score"]) for r in rows])
+    pred = (score >= 0.5).astype(int)
+    rng = np.random.default_rng(1)
+    name = {0: "REAL", 1: "FAKE"}
+    fig, axes = plt.subplots(2, 6, figsize=(11, 4.4))
+    for row, match in enumerate((pred == y, pred != y)):
+        # Her satırda 3 REAL ve 3 FAKE, rastgele seçilir.
+        idxs = np.concatenate([rng.choice(np.where(match & (y == c))[0], 3, replace=False)
+                               for c in (0, 1)])
+        for k, i in enumerate(idxs):
+            a = axes[row, k]
+            a.imshow(X[i]); a.axis("off")
+            a.set_title(f"true {name[y[i]]}\npredicted {name[pred[i]]} ({score[i]:.3f})",
+                        fontsize=8, color=TEXT)
+    axes[0, 0].text(-6, 16, "Correct", rotation=90, va="center", ha="right")
+    axes[1, 0].text(-6, 16, "Incorrect", rotation=90, va="center", ha="right")
+    fig.suptitle("CNN-RGB correct and incorrect predictions (parentheses: FAKE score, ≥0.5 → FAKE)",
+                 color=TEXT)
+    save(fig, "cnn_rgb_predictions.png")
 
 
 def main():
@@ -195,6 +228,7 @@ def main():
     fig_radial(X, y)
     fig_degraded_examples()
     fig_svm_predictions()
+    fig_cnn_predictions()
     if RESULTS_CSV.exists():
         rows = load_metrics()
         for m in {r["model"] for r in rows}:
