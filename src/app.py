@@ -30,10 +30,10 @@ LABELS = ["REAL", "FAKE"]
 def read_image(raw):
     """Apply EXIF orientation and convert uploads to the 32x32 RGB model input."""
     if len(raw) > LIMIT:
-        raise ValueError("Görsel en fazla 12 MB olabilir.")
+        raise ValueError("The image must be 12 MB or smaller.")
     with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as image:
         if image.width * image.height > 25000000:
-            raise ValueError("Lütfen 25 megapikselden küçük bir görsel seçin.")
+            raise ValueError("Please choose an image of 25 megapixels or less.")
         image = ImageOps.exif_transpose(image).convert("RGB")
         return np.array(image.resize((32, 32), Image.Resampling.LANCZOS))
 
@@ -46,7 +46,7 @@ def apply_condition(image, condition):
         return jpeg_compress(image, 75 if condition == "jpeg75" else 50)
     if condition in ("blur05", "blur15"):
         return gaussian_blur(image, 0.5 if condition == "blur05" else 1.5)
-    raise ValueError("Geçersiz test koşulu.")
+    raise ValueError("Invalid test condition.")
 
 
 def png(image):
@@ -77,7 +77,7 @@ class Classifier:
         features = extract_fft_features(batch)
         margin = float(self.svm.decision_function(features)[0])
         if not np.isfinite([rgb, lap, margin]).all():
-            raise ValueError("Model geçerli bir skor üretemedi.")
+            raise ValueError("The model did not produce a valid score.")
         return {
             "labels": [LABELS[int(rgb >= .5)], LABELS[int(lap >= .5)],
                        LABELS[int(self.svm.predict(features)[0])]],
@@ -119,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get("Host") != self.server.address or
                 self.headers.get("Origin") != "http://" + self.server.address or
                 route.path != "/analyze"):
-            return self.reply(403, {"error": "Yerel uygulamayı tekrar açın."})
+            return self.reply(403, {"error": "Please reopen the local app."})
         try:
             params = parse_qs(route.query)
             index = int(params.get("sample", ["-1"])[0])
@@ -127,11 +127,11 @@ class Handler(BaseHTTPRequestHandler):
             if index == -1:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= LIMIT:
-                    raise ValueError("En fazla 12 MB boyutunda bir görsel seçin.")
+                    raise ValueError("Please choose an image of 12 MB or less.")
                 image = read_image(self.rfile.read(size))
             else:
                 if not 0 <= index < self.server.count:
-                    raise ValueError("Bu örnek mevcut değil.")
+                    raise ValueError("This sample does not exist.")
                 image = self.server.images[index]
                 truth = LABELS[int(self.server.labels[index])]
             image = apply_condition(image, params.get("condition", ["original"])[0])
@@ -140,18 +140,18 @@ class Handler(BaseHTTPRequestHandler):
             result["truth"] = truth
             self.reply(200, result)
         except (OSError, UnidentifiedImageError, Image.DecompressionBombError):
-            self.reply(400, {"error": "Dosya okunamadı. JPG, PNG veya WebP deneyin."})
+            self.reply(400, {"error": "The file could not be read. Try JPG, PNG or WebP."})
         except ValueError as exc:
             self.reply(400, {"error": str(exc)})
         except Exception:
             traceback.print_exc()
-            self.reply(500, {"error": "Analiz tamamlanamadı. Terminal çıktısını kontrol edin."})
+            self.reply(500, {"error": "The analysis failed. Check the terminal output."})
 
 
 PAGE = r"""<!doctype html>
-<html lang="tr"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CIFAKE · Görüntü analizi</title>
+<title>CIFAKE · Image analysis</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#142436;--muted:#546579;--edge:#dbe2e9;--brand:#254ed4;--real:#00715c;--fake:#b44119}
@@ -199,50 +199,50 @@ header span{display:none}button{padding:9px}.grid:empty{display:none}}
 <header><div>
 <svg width="30" height="30" viewBox="0 0 30 30" fill="#254ed4" aria-hidden="true">
 <path d="M0 0h13v13H0zM0 17h13v13H0zM17 17h13v13H17zM17 0h5v5h-5zM25 8h5v5h-5zM17 8h5v5h-5z"/></svg>
-<b>CIFAKE</b><span>SENG 435</span><div class="space"></div><div class="badge"><i class="dot"></i>Yerel analiz</div>
+<b>CIFAKE</b><span>SENG 435</span><div class="space"></div><div class="badge"><i class="dot"></i>Local analysis</div>
 </div></header>
 <main>
-<div class="top"><div><h1>Görüntü analizi</h1>
-<p>Bir test örneği seç veya kendi görselini sürükleyip bırak.</p></div>
+<div class="top"><div><h1>Image analysis</h1>
+<p>Choose a test sample or drag and drop your own image.</p></div>
 <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-<button class="primary" id="upload"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 14V2M5 7l5-5 5 5M2 12v5h16v-5"/></svg>Görsel yükle</button></div>
+<button class="primary" id="upload"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 14V2M5 7l5-5 5 5M2 12v5h16v-5"/></svg>Upload image</button></div>
 <section class="panel row">
-<div class="title"><strong id="name">Görsel seç</strong></div>
-<button id="reveal" hidden>Etiketi göster</button>
-<button id="samples" hidden>Test setine dön</button>
-<button id="prev" class="nav" aria-label="Önceki örnek">←</button>
-<button id="next" class="nav" aria-label="Sonraki örnek">→</button>
+<div class="title"><strong id="name">Choose an image</strong></div>
+<button id="reveal" hidden>Show label</button>
+<button id="samples" hidden>Back to test set</button>
+<button id="prev" class="nav" aria-label="Previous sample">←</button>
+<button id="next" class="nav" aria-label="Next sample">→</button>
 </section>
-<div class="tabs" id="tabs"><b>Test koşulu</b></div>
+<div class="tabs" id="tabs"><b>Test condition</b></div>
 <div id="msg" role="status"></div>
 <section class="grid" id="cards" aria-live="polite"></section>
-<footer>REAL gerçek, FAKE yapay zekâ üretimi anlamına gelir. CNN yüzdeleri seçilen sınıfın model skorudur.
-SVM skoru pozitifse tahmin FAKE, negatifse REAL olur. Modeller 32 × 32 piksellik CIFAKE görüntüleriyle eğitildi.
-Farklı kaynaklardan gelen görsellerde tahminler yanıltıcı olabilir. Görseller bu bilgisayarda işlenir.</footer>
+<footer>REAL means a real photo and FAKE means an AI-generated image. CNN percentages are the model score of the predicted class.
+A positive SVM score means FAKE and a negative score means REAL. The models were trained on 32 × 32 pixel CIFAKE images.
+Predictions can be misleading for images from other sources. Images are processed on this computer.</footer>
 </main>
 <script>
 const el=id=>document.getElementById(id), count=__COUNT__;
 let index=0, file=null, condition='original', truth=null, revealed=false, serial=0;
-const conditions={original:'Orijinal',jpeg75:'JPEG 75',jpeg50:'JPEG 50',blur05:'Blur σ = 0.5',blur15:'Blur σ = 1.5'};
+const conditions={original:'Original',jpeg75:'JPEG 75',jpeg50:'JPEG 50',blur05:'Blur σ = 0.5',blur15:'Blur σ = 1.5'};
 const titles=['CNN-RGB','CNN-Laplacian','FFT + Linear SVM'];
-const hints=['RGB girdisi · 32 × 32','Laplacian büyüklüğü · 3 × 3 filtre','FFT spektrumu · 24 radyal özellik'];
+const hints=['RGB input · 32 × 32','Laplacian magnitude · 3 × 3 filter','FFT spectrum · 24 radial features'];
 for(const [key,label] of Object.entries(conditions)){
   const b=document.createElement('button'); b.textContent=label; b.dataset.key=key;
   b.onclick=()=>{condition=key; analyze()}; el('tabs').append(b);
 }
 function showTruth(){
   el('reveal').hidden=!truth;
-  el('reveal').textContent=revealed?'Veri etiketi · '+truth:'Etiketi göster';
+  el('reveal').textContent=revealed?'True label · '+truth:'Show label';
 }
 el('reveal').onclick=()=>{revealed=!revealed;showTruth()};
 function showCards(r){
   el('cards').innerHTML=titles.map((title,i)=>{
     const real=r.labels[i]==='REAL', v=r.scores[i];
-    const value=i===2?((v>0?'+':'')+v.toFixed(3)):'%'+((real?1-v:v)*100).toFixed(2).replace('.',',');
+    const value=i===2?((v>0?'+':'')+v.toFixed(3)):((real?1-v:v)*100).toFixed(2)+'%';
     return '<article><div class="row"><h2>'+title+'</h2><div class="space"></div><span class="number">0'+(i+1)+'</span></div>'+
       '<div class="view"><img alt="'+hints[i]+'" src="'+r.views[i]+'"></div><div class="small">'+hints[i]+'</div>'+
       '<div class="result"><span class="tag '+(real?'real':'fake')+'">'+r.labels[i]+'</span><span class="score">'+value+'</span></div>'+
-      '<div class="note">'+(i===2?'SVM karar skoru':'Tahmin edilen sınıfın skoru')+'</div></article>';
+      '<div class="note">'+(i===2?'SVM decision score':'Score of the predicted class')+'</div></article>';
   }).join('');
 }
 async function analyze(){
@@ -250,15 +250,15 @@ async function analyze(){
   el('cards').replaceChildren();
   el('samples').hidden=!file||!count;
   el('next').hidden=el('prev').hidden=!!file||!count;
-  el('name').textContent=file?file.name:count?'Test örneği '+(index+1)+' / '+count:'JPG, PNG veya WebP · En fazla 12 MB';
+  el('name').textContent=file?file.name:count?'Test sample '+(index+1)+' / '+count:'JPG, PNG or WebP · Up to 12 MB';
   truth=null;showTruth();
   for(const b of el('tabs').querySelectorAll('button')){
     const active=b.dataset.key===condition;b.classList.toggle('active',active);b.setAttribute('aria-pressed',active);
   }
   if(!file&&!count)return;
-  el('msg').textContent='Görüntü işleniyor…';el('msg').className='';
+  el('msg').textContent='Processing image…';el('msg').className='';
   try{
-    if(file&&file.size>12*1024*1024)throw Error('En fazla 12 MB boyutunda bir görsel seçin.');
+    if(file&&file.size>12*1024*1024)throw Error('Please choose an image of 12 MB or less.');
     const res=await fetch('/analyze?sample='+(file?-1:index)+'&condition='+condition,{method:'POST',body:file});
     const r=await res.json(); if(serial!==id)return;
     if(!res.ok)throw Error(r.error);
