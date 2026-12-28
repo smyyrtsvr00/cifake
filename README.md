@@ -14,7 +14,11 @@ Her model ayrıca JPEG sıkıştırma ve Gaussian blur uygulanmış test görün
 
 ## Kurulum
 
-Test edilen ortam: macOS 26.6, Apple M4 Pro, Python 3.11.15. SVM kısmı için GPU gerekmez.
+Test edilen ortamlar:
+- FFT + SVM ve demo: macOS 26.6, Apple M4 Pro, Python 3.11.15
+- CNN eğitimi ve değerlendirmesi: Windows, Intel Core i5 (CPU)
+
+GPU gerekmez. `train_cnn.py`, CUDA destekli bir GPU bulursa onu kullanır.
 
 ```bash
 cd cifake-project
@@ -38,11 +42,30 @@ kaggle datasets download -d birdy654/cifake-real-and-ai-generated-synthetic-imag
 
 ## Çalıştırma
 
+Eğitilmiş modeller `models/` klasöründe hazır gelir. Yalnızca demoyu denemek için eğitim adımlarına gerek yok.
+
+### Demo
+
 ```bash
-python src/prepare_data.py     # setleri ve bozulmuş testleri üretir -> data/processed/  (~1 dk)
-python src/train_svm.py        # FFT+SVM eğitimi ve değerlendirmesi -> results/metrics.csv
-python src/make_figures.py     # görseller -> results/figures/
+python src/app.py                        # web arayüzünü tarayıcıda açar (durdurmak için Ctrl+C)
+python src/app.py "path/to/image.jpg"    # tek görüntüyü terminalde sınıflandırır
 ```
+
+Arayüz üç modelin tahminini yan yana gösterir; JPEG ve blur koşulları da seçilebilir. JPG, PNG ve WebP kabul eder (en fazla 12 MB). Yüklenen görüntüler 32×32 piksele küçültülür. Hazır test örneklerinin görünmesi için önce `prepare_data.py` çalıştırılmalıdır; kendi görselini yüklemek için veri seti gerekmez.
+
+### Deneyleri baştan üretme
+
+```bash
+python src/prepare_data.py          # setleri ve bozulmuş testleri üretir -> data/processed/  (~1 dk)
+python src/train_svm.py             # FFT+SVM eğitimi ve değerlendirmesi -> results/metrics.csv
+python src/train_cnn.py rgb         # CNN-RGB eğitimi -> models/cnn_rgb.pt
+python src/train_cnn.py laplacian   # CNN-Laplacian eğitimi -> models/cnn_laplacian.pt
+python src/evaluate_cnn.py          # iki CNN'i 5 koşulda test eder -> results/metrics.csv
+python src/make_figures.py          # örnek, spektrum, confusion matrix ve dayanıklılık görselleri
+python src/report_figures.py        # eğitim eğrileri ve sonuç tablosu görselleri
+```
+
+Eğitim komutları `models/` içindeki kayıtlı modellerin üzerine yazar. Kaydetmeden kısa bir deneme için: `python src/train_cnn.py rgb --check`.
 
 `prepare_data.py` deterministik çalışır: dosyaları sıralayıp sabit `seed=42` kullanır. Herkes aynı komutu çalıştırınca birebir aynı setleri elde eder. Bu yüzden `.npz` dosyalarını paylaşmaya gerek yok.
 
@@ -66,12 +89,62 @@ src/
   prepare_data.py    dengeli alt kümeler + bozulmuş test setleri
   fft_features.py    gri -> FFT -> log genlik -> radyal profil (24 özellik)
   train_svm.py       StandardScaler + LinearSVC, C val setinde seçilir
+  cnn_model.py       3 konvolüsyon bloklu CNN mimarisi
+  train_cnn.py       CNN eğitimi (rgb / laplacian), early stopping
+  evaluate_cnn.py    iki CNN'in 5 test koşulunda değerlendirilmesi
   evaluate.py        ortak metrikler -> results/metrics.csv
-  make_figures.py    rapor görselleri
+  make_figures.py    örnek, spektrum, confusion matrix ve dayanıklılık görselleri
+  report_figures.py  eğitim eğrileri ve sonuç tablosu görselleri
+  app.py             web arayüzü ve komut satırı sınıflandırıcısı
 data/processed/      *.npz (X: uint8 N×32×32×3 RGB, y: int64, names: dosya adı)
-models/              fft_svm.joblib
-results/             metrics.csv, figures/
+models/              fft_svm.joblib, cnn_rgb.pt, cnn_laplacian.pt
+results/             metrics.csv, history_*.csv, cnn_predictions.csv, figures/
 ```
+
+## Model karşılaştırması
+
+Aynı 5.000 test görüntüsünde accuracy (yeniden eğitim yok):
+
+| Koşul | CNN-RGB | CNN-Laplacian | FFT + SVM |
+|---|---|---|---|
+| Orijinal | **0.930** | 0.918 | 0.791 |
+| JPEG q75 | **0.930** | 0.918 | 0.792 |
+| JPEG q50 | **0.885** | 0.827 | 0.625 |
+| Blur σ=0.5 | **0.820** | 0.707 | 0.521 |
+| Blur σ=1.5 | **0.649** | 0.552 | 0.497 |
+
+![Modellerin test koşullarına göre sonuçları](results/figures/cifake_test.png)
+
+## CNN sonuçları
+
+İki CNN aynı mimariyi ve ayarları kullanır: 3 konvolüsyon bloğu (32, 64, 128 filtre), max pooling, 128 birimlik katman, %50 dropout. Eğitim: BCE kaybı, Adam (lr 0.001), batch 64, en fazla 20 epoch, val loss 4 epoch iyileşmezse early stopping.
+
+**CNN-RGB** (kaydedilen epoch 12, val acc 0.935)
+
+| Koşul | Accuracy | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Orijinal | 0.930 | 0.929 | 0.932 | 0.931 |
+| JPEG q75 | 0.930 | 0.930 | 0.931 | 0.930 |
+| JPEG q50 | 0.885 | 0.833 | 0.963 | 0.894 |
+| Blur σ=0.5 | 0.820 | 0.978 | 0.654 | 0.784 |
+| Blur σ=1.5 | 0.649 | 0.843 | 0.367 | 0.512 |
+
+**CNN-Laplacian** (kaydedilen epoch 7, val acc 0.919)
+
+| Koşul | Accuracy | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Orijinal | 0.918 | 0.914 | 0.922 | 0.918 |
+| JPEG q75 | 0.918 | 0.914 | 0.922 | 0.918 |
+| JPEG q50 | 0.827 | 0.753 | 0.972 | 0.849 |
+| Blur σ=0.5 | 0.707 | 0.981 | 0.422 | 0.590 |
+| Blur σ=1.5 | 0.552 | 0.530 | 0.930 | 0.675 |
+
+Eğitim süresi CNN-RGB için 309.59 s, CNN-Laplacian için 210.42 s (validation ve early stopping epoch'ları dahil). Orijinal test setinde çıkarım süresi görüntü başına sırasıyla 0.337 ms ve 0.325 ms. SVM farklı bir bilgisayarda ölçüldüğü için süreler doğrudan karşılaştırılamaz.
+
+Gözlemler:
+- CNN-RGB beş koşulun hepsinde en yüksek accuracy'ye sahip. Laplacian filtresi accuracy'yi artırmadı.
+- JPEG q50'de iki CNN de daha çok görüntüye FAKE diyor: recall artıyor, precision düşüyor.
+- Blur σ=1.5'te hatalar farklılaşıyor. CNN-RGB, FAKE görüntülerin çoğunu kaçırıyor (recall 0.367). CNN-Laplacian ise 2.500 gerçek görüntünün 2.064'üne FAKE diyor. F1 değerinin daha yüksek olması bu yüzden yanıltıcı.
 
 ## FFT + Linear SVM sonuçları
 
@@ -92,52 +165,3 @@ Eğitim süresi (özellik çıkarımı dahil) 0.44 s. Çıkarım süresi görün
 - JPEG q75 sonucu neredeyse hiç değiştirmiyor. Bunun olası nedeni CIFAKE dosyalarının zaten JPEG olması.
 - JPEG q50, sıkıştırma artefaktlarıyla yüksek frekansları artırıyor. Model bu yüzden çoğu görüntüye FAKE diyor (recall 0.96, precision 0.57).
 - Blur yüksek frekansları sildiği için model hemen her şeye REAL diyor ve şans seviyesine düşüyor. Tek başına frekans özelliklerinin kırılgan olduğunu gösteriyor.
-
----
-
-## Sinan için: CNN kısmı
-
-Hazır olanlar: veri setleri, bozulmuş testler, Laplacian fonksiyonu, ortak değerlendirme kodu ve SVM sonuçları. Senin yapacağın:
-
-### 1. Veriyi üret
-Yukarıdaki *Kurulum*, *Veri seti* ve `python src/prepare_data.py` adımlarını uygula. Colab'da da aynı komutlar çalışır.
-
-### 2. Veriyi yükle ve ön işle
-```python
-import sys; sys.path.insert(0, "src")
-from preprocessing import load_split, laplacian, TEST_CONDITIONS
-
-X_tr, y_tr = load_split("train")      # uint8 (20000, 32, 32, 3), RGB
-X_va, y_va = load_split("val")
-
-# CNN-RGB:       X.astype("float32") / 255.0
-# CNN-Laplacian: laplacian(X)  -> float32, aynı şekil, ~[-4, 4]
-# PyTorch için kanalları öne al: np.transpose(X, (0, 3, 1, 2))
-```
-- Bozulmuş testleri yeniden üretme. `TEST_CONDITIONS` içindeki dosyaları kullan. Laplacian modeli için bunlara da `laplacian()` uygula; sıra önce bozulma, sonra Laplacian.
-- Normalizasyon istatistikleri (ortalama, std) kullanacaksan yalnızca train setinden hesapla.
-- İki CNN aynı mimari, aynı seed ve aynı eğitim ayarlarıyla eğitilmeli. Öneri formunda yazan: 3 konvolüsyon bloğu, pooling, dropout, BCE kaybı, Adam, val loss'a göre early stopping.
-
-### 3. Sonuçları aynı tabloya yaz
-```python
-from evaluate import compute_metrics, save_metrics, print_table
-
-rows = []
-for cond, fname in TEST_CONDITIONS.items():
-    X_te, y_te = load_split(fname)
-    # ... tahmin et, süreyi ölç (t0 = time.perf_counter())
-    y_pred = (probs >= 0.5).astype(int)          # 1 = FAKE
-    rows.append(compute_metrics(y_te, y_pred, "CNN-RGB", cond,
-                                train_time_s=train_time, infer_time_s=infer_time))
-save_metrics(rows)   # results/metrics.csv'ye ekler, SVM satırlarını silmez
-```
-Model adları tam olarak **`CNN-RGB`** ve **`CNN-Laplacian`** olmalı. Grafik renkleri ve sıralaması bu adlara bağlı.
-
-### 4. Görselleri güncelle
-```bash
-python src/make_figures.py
-```
-Üç modelin karşılaştırma grafiği (`robustness_accuracy.png`) ve her modelin confusion matrix'i otomatik oluşur.
-
-### 5. Kaydet
-Modelleri `models/cnn_rgb.pt` ve `models/cnn_laplacian.pt` olarak kaydet. Sınıflandırma scripti ve demo bu dosyaları kullanacak.
